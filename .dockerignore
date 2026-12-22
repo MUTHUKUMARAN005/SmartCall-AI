@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+**/.env*
+**/node_modules
+**/dist
+**/target
+**/*.log

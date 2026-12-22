@@ -1,0 +1,11 @@
+/tmp/
+.env*
+!.env.example
+**/target/
+node_modules/
+dist/
+.idea/
+*.log
+*.iml
+/output/
+/docs/private-checklist.md

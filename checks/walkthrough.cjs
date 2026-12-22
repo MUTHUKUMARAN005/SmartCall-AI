@@ -1,0 +1,96 @@
+const {chromium}=require('playwright')
+const {startDemo,stop}=require('./browser.cjs')
+let browser
+
+async function run(){
+  const {origin,pin}=await startDemo()
+  browser=await chromium.launch({channel:'chrome'})
+  // Authenticate outside the recorded context. Never write authentication state to disk.
+  const auth=await browser.newContext()
+  const csrf=await (await auth.request.get(origin+'/api/csrf')).json()
+  const login=await auth.request.post(origin+'/api/login',{headers:{[csrf.headerName]:csrf.token},form:{pin}})
+  if(login.status()!==204)throw Error('Demo login failed')
+  const size={width:1440,height:1024}
+  const context=await browser.newContext({storageState:await auth.storageState(),viewport:size,
+    recordVideo:{dir:'../output/playwright',size}})
+  const page=await context.newPage()
+  const video=page.video()
+  const wait=ms=>page.waitForTimeout(ms)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const notes=page.getByLabel('Call notes')
+  const seen=text=>page.getByText(text,{exact:true}).first().waitFor()
+  const select=async name=>{
+    await page.locator('.list').getByText(name,{exact:true}).click()
+    await page.getByRole('heading',{name,exact:true}).waitFor()
+  }
+  async function caption(text,ms=5000){
+    await page.evaluate(message=>{
+      let bar=document.getElementById('demo-caption')
+      if(!bar){
+        bar=document.createElement('div')
+        bar.id='demo-caption'
+        bar.style.cssText='position:fixed;bottom:0;left:0;right:0;padding:14px;text-align:center;background:#102948;color:white;font:600 21px Segoe UI,sans-serif;z-index:99;pointer-events:none'
+        document.body.append(bar)
+      }
+      bar.textContent=message
+    },text)
+    await wait(ms)
+  }
+  await page.goto(origin)
+  await seen('Asked for a callback.')
+  await caption('A   /   SmartCall prioritizes promised callbacks. All 32 leads are fictional.',6500)
+  await caption('Anu is the oldest overdue callback. Rohan comes next, ahead of hot lead Kabir.',7000)
+  await page.getByRole('button',{name:/^Scheduled/}).click()
+  await caption('Even a hot lead stays scheduled until the promised minute. The recommendation stays global.',6000)
+  await page.locator('.recommend').click()
+  await page.getByLabel('Outcome').selectOption('NOT_INTERESTED')
+  await notes.pressSequentially('No longer interested. Please close this enquiry.',{delay:50})
+  await caption('B   /   Mark Anu not interested. Saving clears the old callback and blocks further calls.',5500)
+  await button('Save call').click()
+  await seen('Call saved for Anu Rao')
+  await caption('Rohan now leads the queue. Reload to check the saved exclusion.',4500)
+  await page.reload()
+  await page.getByRole('button',{name:/^Excluded/}).click()
+  await select('Anu Rao')
+  await seen('No longer interested. Please close this enquiry.')
+  await caption('Anu is read-only. Her latest note and previous calls are still available.',6500)
+  await page.locator('.recommend').click()
+  await notes.pressSequentially('Discussed loan options. Asked about monthly repayment.',{delay:50})
+  await caption('C   /   This demo uses a labelled mock because live Gemini credentials are unavailable.',5500)
+  await button('Generate draft').click()
+  await button('Apply suggestions').waitFor()
+  await caption('Generation only creates a draft. The original note is still on the left.',5000)
+  const action=page.locator('.ai').getByLabel('Next action')
+  await action.fill('')
+  await action.pressSequentially('Discuss monthly repayment',{delay:85})
+  await caption('Correct the proposed action, then apply. The caller still decides whether to save.',5000)
+  await button('Apply suggestions').click()
+  await wait(3000)
+  await button('Save call').click()
+  await seen('Call saved for Rohan Mehta')
+  await page.reload()
+  await select('Rohan Mehta')
+  await seen('Next · Discuss monthly repayment')
+  await caption('The saved history shows the edited action beside the unchanged original notes.',6500)
+  await select('Tara Roy')
+  await notes.pressSequentially('Asked for more details about the repayment period.',{delay:50})
+  await page.route('**/api/ai/suggest',r=>r.fulfill({status:504,json:{error:'AI_TIMEOUT'}}),{times:1})
+  await caption('D   /   The browser test will simulate a timeout on this suggestion request.',4500)
+  await button('Generate draft').click()
+  await button('Save manually').waitFor()
+  await caption('The notes survived. Retry is available, or save immediately without AI.',6500)
+  await button('Save manually').click()
+  await seen('Call saved for Tara Roy')
+  await page.reload()
+  await select('Tara Roy')
+  await seen('Asked for more details about the repayment period.')
+  await caption('After reload, Tara has one manual entry. A failed suggestion never blocks saving.',6500)
+  await context.close()
+  await video.saveAs('../output/SmartCall-walkthrough.webm')
+  await video.delete()
+  console.log('PASS recorded A-D walkthrough')
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
+  if(browser)await browser.close()
+  stop()
+})
